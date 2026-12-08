@@ -1,0 +1,18 @@
+Third-party workflow dependencies
+=================================
+
+This repository references, but does not vendor, these GitHub Actions:
+
+1. actions/checkout
+   Commit: 11d5960a326750d5838078e36cf38b85af677262
+   License: MIT
+   Copyright: GitHub, Inc. and contributors
+   Source: https://github.com/actions/checkout
+   License: https://github.com/actions/checkout/blob/11d5960a326750d5838078e36cf38b85af677262/LICENSE
+
+2. aws-actions/configure-aws-credentials
+   Commit: 7474bc4690e29a8392af63c5b98e7449536d5c3a
+   License: MIT
+   Copyright: Amazon.com, Inc. or its affiliates
+   Source: https://github.com/aws-actions/configure-aws-credentials
+   License: https://github.com/aws-actions/configure-aws-credentials/blob/7474bc4690e29a8392af63c5b98e7449536d5c3a/LICENSE

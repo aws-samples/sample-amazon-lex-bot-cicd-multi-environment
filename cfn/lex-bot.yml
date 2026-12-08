@@ -1,0 +1,126 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >
+  Imports a reviewed Amazon Lex V2 definition from a versioned S3 object,
+  creates an immutable bot version, and points the live alias to that version.
+  The deployment workflow replaces BotVersionContentHash with a deterministic
+  logical ID whenever the reviewed definition changes.
+
+Parameters:
+  EnvName:
+    Type: String
+    Description: Target environment, for example tst01 or prod.
+    AllowedPattern: "[a-z0-9]+"
+  ImportBucket:
+    Type: String
+    Description: Private, versioned S3 bucket containing the import archive.
+  ImportKey:
+    Type: String
+    Description: S3 key of the import archive.
+  ImportObjectVersion:
+    Type: String
+    Description: S3 object version of the import archive.
+  BotNamePrefix:
+    Type: String
+    Default: AppointmentBot
+    AllowedPattern: "[A-Za-z0-9_-]+"
+  PermissionsBoundaryArn:
+    Type: String
+    Default: ""
+    Description: Optional IAM permissions boundary for the Lex runtime role.
+
+Conditions:
+  HasPermissionsBoundary: !Not [!Equals [!Ref PermissionsBoundaryArn, ""]]
+
+Resources:
+  BotRuntimeRole:
+    Type: AWS::IAM::Role
+    Properties:
+      Description: !Sub "Amazon Lex runtime role for the bot in ${EnvName}; it has no permissions"
+      RoleName: !Sub "lexbot-${EnvName}-runtime"
+      PermissionsBoundary: !If
+        - HasPermissionsBoundary
+        - !Ref PermissionsBoundaryArn
+        - !Ref AWS::NoValue
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: lexv2.amazonaws.com
+            Action: sts:AssumeRole
+      # This sample bot does not use Lambda code hooks, sentiment analysis, or
+      # Amazon Polly, so the runtime role intentionally has no permissions.
+      Tags:
+        - Key: Project
+          Value: lex-gitops-promotion
+        - Key: Environment
+          Value: !Ref EnvName
+
+  Bot:
+    Type: AWS::Lex::Bot
+    Properties:
+      Name: !Sub "${BotNamePrefix}-${EnvName}"
+      Description: !Sub "Reviewed GitOps promotion for ${EnvName}"
+      RoleArn: !GetAtt BotRuntimeRole.Arn
+      DataPrivacy:
+        ChildDirected: false
+      IdleSessionTTLInSeconds: 300
+      AutoBuildBotLocales: true
+      BotFileS3Location:
+        S3Bucket: !Ref ImportBucket
+        S3ObjectKey: !Ref ImportKey
+        S3ObjectVersion: !Ref ImportObjectVersion
+      TestBotAliasSettings:
+        BotAliasLocaleSettings:
+          - LocaleId: en_US
+            BotAliasLocaleSetting:
+              Enabled: true
+      BotTags:
+        - Key: Project
+          Value: lex-gitops-promotion
+        - Key: Environment
+          Value: !Ref EnvName
+      TestBotAliasTags:
+        - Key: Project
+          Value: lex-gitops-promotion
+        - Key: Environment
+          Value: !Ref EnvName
+
+  # The workflow renders this placeholder as BotVersion<definition-hash>.
+  # A changed definition therefore creates a new immutable version, while the
+  # same definition produces an empty CloudFormation change set.
+  BotVersionContentHash:
+    Type: AWS::Lex::BotVersion
+    Properties:
+      BotId: !Ref Bot
+      BotVersionLocaleSpecification:
+        - LocaleId: en_US
+          BotVersionLocaleDetails:
+            SourceBotVersion: DRAFT
+      Description: !Sub "Reviewed promotion for ${EnvName}"
+
+  BotAlias:
+    Type: AWS::Lex::BotAlias
+    Properties:
+      BotId: !Ref Bot
+      BotAliasName: live
+      BotVersion: !GetAtt BotVersionContentHash.BotVersion
+      BotAliasLocaleSettings:
+        - LocaleId: en_US
+          BotAliasLocaleSetting:
+            Enabled: true
+      BotAliasTags:
+        - Key: Project
+          Value: lex-gitops-promotion
+        - Key: Environment
+          Value: !Ref EnvName
+
+Outputs:
+  BotId:
+    Value: !Ref Bot
+  BotAliasId:
+    Value: !GetAtt BotAlias.BotAliasId
+  BotVersionNumber:
+    Value: !GetAtt BotVersionContentHash.BotVersion
+  RuntimeRoleArn:
+    Value: !GetAtt BotRuntimeRole.Arn

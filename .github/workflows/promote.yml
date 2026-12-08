@@ -1,0 +1,164 @@
+name: Promote Amazon Lex bot
+
+on:
+  push:
+    branches:
+      - tst01
+      - tst02
+      - tst03
+      - prod
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: lex-promotion-${{ github.ref_name }}
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  deploy:
+    name: Deploy to ${{ github.ref_name }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment:
+      name: ${{ github.ref_name }}
+    env:
+      AWS_REGION: ${{ vars.AWS_REGION }}
+      IMPORT_BUCKET: ${{ vars.IMPORT_BUCKET }}
+      DEPLOY_ROLE_ARN: ${{ vars.DEPLOY_ROLE_ARN }}
+
+    steps:
+      - name: Check out reviewed source
+        # actions/checkout v4, pinned to the reviewed commit behind the v4 tag.
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Validate environment configuration
+        run: |
+          set -euo pipefail
+          for variable in AWS_REGION IMPORT_BUCKET DEPLOY_ROLE_ARN; do
+            if [[ -z "${!variable:-}" ]]; then
+              echo "::error::GitHub environment variable ${variable} is required"
+              exit 1
+            fi
+          done
+
+      - name: Configure short-lived AWS credentials
+        # aws-actions/configure-aws-credentials v4, pinned to its immutable commit.
+        uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a
+        with:
+          role-to-assume: ${{ env.DEPLOY_ROLE_ARN }}
+          role-session-name: lex-gitops-${{ github.run_id }}
+          aws-region: ${{ env.AWS_REGION }}
+          role-duration-seconds: 1800
+          mask-aws-account-id: true
+
+      - name: Package and validate Lex import archive
+        run: |
+          set -euo pipefail
+          (
+            cd bot-definition
+            zip -qr ../bot-import.zip . -x '.*'
+          )
+          unzip -Z1 bot-import.zip | grep -qx 'Manifest.json'
+          echo "Packaged $(unzip -Z1 bot-import.zip | grep -vc '/$') files"
+
+      - name: Upload immutable import archive
+        id: upload
+        run: |
+          set -euo pipefail
+          key="imports/${GITHUB_REF_NAME}/${GITHUB_SHA}.zip"
+          aws s3 cp bot-import.zip "s3://${IMPORT_BUCKET}/${key}" --only-show-errors
+          version_id=$(aws s3api head-object \
+            --bucket "${IMPORT_BUCKET}" \
+            --key "${key}" \
+            --query VersionId \
+            --output text)
+          if [[ -z "${version_id}" || "${version_id}" == "None" || "${version_id}" == "null" ]]; then
+            echo "::error::Import bucket versioning is required"
+            exit 1
+          fi
+          echo "key=${key}" >> "${GITHUB_OUTPUT}"
+          echo "version_id=${version_id}" >> "${GITHUB_OUTPUT}"
+
+      - name: Render immutable Lex bot version
+        run: |
+          set -euo pipefail
+          definition_hash=$(
+            cd bot-definition
+            find . -type f -print0 \
+              | LC_ALL=C sort -z \
+              | xargs -0 sha256sum \
+              | sha256sum \
+              | cut -c1-12
+          )
+          if [[ ! "${definition_hash}" =~ ^[0-9a-f]{12}$ ]]; then
+            echo "::error::Could not calculate the bot definition hash"
+            exit 1
+          fi
+          sed "s/BotVersionContentHash/BotVersion${definition_hash}/g" \
+            cfn/lex-bot.yml > lex-bot.rendered.yml
+
+      - name: Deploy reviewed definition
+        env:
+          IMPORT_KEY: ${{ steps.upload.outputs.key }}
+          IMPORT_OBJECT_VERSION: ${{ steps.upload.outputs.version_id }}
+        run: |
+          set -euo pipefail
+          aws cloudformation deploy \
+            --stack-name "lexbot-${GITHUB_REF_NAME}" \
+            --template-file lex-bot.rendered.yml \
+            --parameter-overrides \
+              EnvName="${GITHUB_REF_NAME}" \
+              ImportBucket="${IMPORT_BUCKET}" \
+              ImportKey="${IMPORT_KEY}" \
+              ImportObjectVersion="${IMPORT_OBJECT_VERSION}" \
+            --capabilities CAPABILITY_NAMED_IAM \
+            --no-fail-on-empty-changeset
+
+      - name: Verify live alias
+        run: |
+          set -euo pipefail
+          stack_name="lexbot-${GITHUB_REF_NAME}"
+          bot_id=$(aws cloudformation describe-stacks \
+            --stack-name "${stack_name}" \
+            --query "Stacks[0].Outputs[?OutputKey=='BotId'].OutputValue" \
+            --output text)
+          alias_id=$(aws cloudformation describe-stacks \
+            --stack-name "${stack_name}" \
+            --query "Stacks[0].Outputs[?OutputKey=='BotAliasId'].OutputValue" \
+            --output text)
+          expected_version=$(aws cloudformation describe-stacks \
+            --stack-name "${stack_name}" \
+            --query "Stacks[0].Outputs[?OutputKey=='BotVersionNumber'].OutputValue" \
+            --output text)
+
+          response=$(aws lexv2-runtime recognize-text \
+            --bot-id "${bot_id}" \
+            --bot-alias-id "${alias_id}" \
+            --locale-id en_US \
+            --session-id "ci-smoke-${GITHUB_RUN_ID}" \
+            --text "I want to book an appointment")
+          intent=$(jq -r '.sessionState.intent.name' <<< "${response}")
+          if [[ "${intent}" != "BookAppointment" ]]; then
+            echo "::error::Expected BookAppointment, received ${intent}"
+            exit 1
+          fi
+
+          live_version=$(aws lexv2-models describe-bot-alias \
+            --bot-id "${bot_id}" \
+            --bot-alias-id "${alias_id}" \
+            --query botVersion \
+            --output text)
+          if [[ "${live_version}" != "${expected_version}" ]]; then
+            echo "::error::Live alias points to ${live_version}; expected ${expected_version}"
+            exit 1
+          fi
+          echo "Smoke test passed; live alias points to version ${live_version}"

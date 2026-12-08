@@ -1,0 +1,134 @@
+{
+  "description": null,
+  "identifier": "OL6BQTPPUQ",
+  "multipleValuesSetting": null,
+  "name": "AppointmentType",
+  "obfuscationSetting": null,
+  "slotTypeName": "AppointmentType",
+  "valueElicitationSetting": {
+    "defaultValueSpecification": null,
+    "promptSpecification": {
+      "allowInterrupt": true,
+      "maxRetries": 2,
+      "messageGroupsList": [
+        {
+          "message": {
+            "customPayload": null,
+            "imageResponseCard": null,
+            "plainTextMessage": {
+              "value": "What type of appointment would you like? (standard, consultation, or follow-up)"
+            },
+            "ssmlMessage": null
+          },
+          "variations": null
+        }
+      ],
+      "messageSelectionStrategy": "Random",
+      "promptAttemptsSpecification": {
+        "Initial": {
+          "allowInterrupt": true,
+          "allowedInputTypes": {
+            "allowAudioInput": true,
+            "allowDTMFInput": true
+          },
+          "audioAndDTMFInputSpecification": {
+            "audioSpecification": {
+              "endTimeoutMs": 640,
+              "maxLengthMs": 15000
+            },
+            "dtmfSpecification": {
+              "deletionCharacter": "*",
+              "endCharacter": "#",
+              "endTimeoutMs": 5000,
+              "maxLength": 513
+            },
+            "startTimeoutMs": 4000
+          },
+          "textInputSpecification": {
+            "startTimeoutMs": 30000
+          }
+        },
+        "Retry1": {
+          "allowInterrupt": true,
+          "allowedInputTypes": {
+            "allowAudioInput": true,
+            "allowDTMFInput": true
+          },
+          "audioAndDTMFInputSpecification": {
+            "audioSpecification": {
+              "endTimeoutMs": 640,
+              "maxLengthMs": 15000
+            },
+            "dtmfSpecification": {
+              "deletionCharacter": "*",
+              "endCharacter": "#",
+              "endTimeoutMs": 5000,
+              "maxLength": 513
+            },
+            "startTimeoutMs": 4000
+          },
+          "textInputSpecification": {
+            "startTimeoutMs": 30000
+          }
+        },
+        "Retry2": {
+          "allowInterrupt": true,
+          "allowedInputTypes": {
+            "allowAudioInput": true,
+            "allowDTMFInput": true
+          },
+          "audioAndDTMFInputSpecification": {
+            "audioSpecification": {
+              "endTimeoutMs": 640,
+              "maxLengthMs": 15000
+            },
+            "dtmfSpecification": {
+              "deletionCharacter": "*",
+              "endCharacter": "#",
+              "endTimeoutMs": 5000,
+              "maxLength": 513
+            },
+            "startTimeoutMs": 4000
+          },
+          "textInputSpecification": {
+            "startTimeoutMs": 30000
+          }
+        }
+      }
+    },
+    "sampleUtterances": null,
+    "slotCaptureSetting": {
+      "captureConditional": null,
+      "captureNextStep": {
+        "dialogAction": {
+          "intentsInScope": null,
+          "slotToElicit": "Date",
+          "suppressNextMessage": null,
+          "type": "ElicitSlot"
+        },
+        "intent": null,
+        "sessionAttributes": null
+      },
+      "captureResponse": null,
+      "codeHook": null,
+      "elicitationCodeHook": null,
+      "failureConditional": null,
+      "failureNextStep": {
+        "dialogAction": {
+          "intentsInScope": null,
+          "slotToElicit": null,
+          "suppressNextMessage": null,
+          "type": "StartIntent"
+        },
+        "intent": {
+          "name": "FallbackIntent",
+          "slots": null
+        },
+        "sessionAttributes": null
+      },
+      "failureResponse": null
+    },
+    "slotConstraint": "Required",
+    "waitAndContinueSpecification": null
+  }
+}

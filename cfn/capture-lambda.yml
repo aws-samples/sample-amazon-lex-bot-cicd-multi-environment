@@ -1,0 +1,220 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >
+  Captures releases of one Amazon Lex V2 bot. An EventBridge rule invokes a
+  Lambda function when the configured alias points to a numbered version. The
+  function exports the bot, stores an audit archive in S3, and commits a
+  normalized definition to GitHub.
+
+Parameters:
+  CodeS3Bucket:
+    Type: String
+    Description: S3 bucket containing the Lambda deployment zip.
+  CodeS3Key:
+    Type: String
+    Default: lambda/export_handler.zip
+    Description: S3 key containing export_handler.py at the zip root.
+  ExportBucket:
+    Type: String
+    Description: Versioned, private S3 bucket for raw Lex export archives.
+  GitHubSecretArn:
+    Type: String
+    Description: >
+      ARN of a Secrets Manager secret containing
+      {"token":"fine-grained-token","repo":"owner/name"}.
+  GitBranch:
+    Type: String
+    Default: dev01
+    AllowedPattern: "[A-Za-z0-9._/-]+"
+    Description: GitHub branch that receives normalized exports.
+  ExpectedBotId:
+    Type: String
+    AllowedPattern: "[A-Za-z0-9]{10}"
+    Description: Only alias events for this Lex bot are accepted.
+  ExpectedAliasName:
+    Type: String
+    Default: live
+    AllowedPattern: "[A-Za-z0-9_-]+"
+    Description: Only alias events with this name are accepted.
+  LogRetentionDays:
+    Type: Number
+    Default: 30
+    AllowedValues: [7, 14, 30, 60, 90, 120, 180, 365]
+
+Resources:
+  FailureQueue:
+    Type: AWS::SQS::Queue
+    Properties:
+      MessageRetentionPeriod: 1209600
+      KmsMasterKeyId: alias/aws/sqs
+      KmsDataKeyReusePeriodSeconds: 300
+
+  FailureQueuePolicy:
+    Type: AWS::SQS::QueuePolicy
+    Properties:
+      Queues:
+        - !Ref FailureQueue
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: AllowEventBridgeFailureDelivery
+            Effect: Allow
+            Principal:
+              Service: events.amazonaws.com
+            Action: sqs:SendMessage
+            Resource: !GetAtt FailureQueue.Arn
+            Condition:
+              ArnEquals:
+                aws:SourceArn: !Sub "arn:${AWS::Partition}:events:${AWS::Region}:${AWS::AccountId}:rule/lex-gitops-${ExpectedBotId}-alias-update"
+          - Sid: AllowLambdaFailureDelivery
+            Effect: Allow
+            Principal:
+              Service: lambda.amazonaws.com
+            Action: sqs:SendMessage
+            Resource: !GetAtt FailureQueue.Arn
+            Condition:
+              StringEquals:
+                aws:SourceAccount: !Ref AWS::AccountId
+          - Sid: DenyInsecureTransport
+            Effect: Deny
+            Principal: "*"
+            Action: sqs:*
+            Resource: !GetAtt FailureQueue.Arn
+            Condition:
+              Bool:
+                aws:SecureTransport: "false"
+
+  LambdaExecutionRole:
+    Type: AWS::IAM::Role
+    Properties:
+      Description: !Sub "Execution role for the Lex export capture function for bot ${ExpectedBotId}"
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: lambda.amazonaws.com
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: LexExportCapture
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              # CreateExport, DescribeExport, and the locale, intent, slot, and
+              # vocabulary reads they depend on are all authorized against the
+              # bot resource, so
+              # the function can export only the configured bot.
+              - Sid: ExportConfiguredBot
+                Effect: Allow
+                Action:
+                  - lex:CreateExport
+                  - lex:DescribeExport
+                  - lex:DescribeBot
+                  - lex:DescribeBotLocale
+                  - lex:ListBotLocales
+                  - lex:DescribeIntent
+                  - lex:ListIntents
+                  - lex:DescribeSlotType
+                  - lex:ListSlotTypes
+                  - lex:DescribeSlot
+                  - lex:ListSlots
+                  - lex:DescribeCustomVocabulary
+                Resource: !Sub "arn:${AWS::Partition}:lex:${AWS::Region}:${AWS::AccountId}:bot/${ExpectedBotId}"
+              - Sid: WriteAuditArchive
+                Effect: Allow
+                Action: s3:PutObject
+                Resource: !Sub "arn:${AWS::Partition}:s3:::${ExportBucket}/exports/*"
+              - Sid: ReadGitHubToken
+                Effect: Allow
+                Action: secretsmanager:GetSecretValue  # pragma: allowlist secret
+                Resource: !Ref GitHubSecretArn
+              - Sid: WriteOwnLogs
+                Effect: Allow
+                Action:
+                  - logs:CreateLogStream
+                  - logs:PutLogEvents
+                Resource: !Sub "arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/lambda/lex-gitops-export-${ExpectedBotId}:*"
+              - Sid: SendFailedInvocationToQueue
+                Effect: Allow
+                Action: sqs:SendMessage
+                Resource: !GetAtt FailureQueue.Arn
+
+  LogGroup:
+    # checkov:skip=CKV_AWS_158: Logs contain operational IDs only and retain CloudWatch Logs service-managed encryption.
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub "/aws/lambda/lex-gitops-export-${ExpectedBotId}"
+      RetentionInDays: !Ref LogRetentionDays
+
+  ExportLambda:
+    # checkov:skip=CKV_AWS_117: The function has no listener and needs direct HTTPS egress to the GitHub API; a VPC would require NAT.
+    # checkov:skip=CKV_AWS_173: Environment variables contain identifiers and ARNs only; Lambda service-managed encryption is sufficient.
+    Type: AWS::Lambda::Function
+    DependsOn: LogGroup
+    Properties:
+      FunctionName: !Sub "lex-gitops-export-${ExpectedBotId}"
+      Runtime: python3.12
+      Handler: export_handler.handler
+      Role: !GetAtt LambdaExecutionRole.Arn
+      Timeout: 600
+      MemorySize: 512
+      ReservedConcurrentExecutions: 1
+      DeadLetterConfig:
+        TargetArn: !GetAtt FailureQueue.Arn
+      Code:
+        S3Bucket: !Ref CodeS3Bucket
+        S3Key: !Ref CodeS3Key
+      Environment:
+        Variables:
+          EXPORT_BUCKET: !Ref ExportBucket
+          GITHUB_SECRET_ARN: !Ref GitHubSecretArn
+          GITHUB_BRANCH: !Ref GitBranch
+          EXPECTED_BOT_ID: !Ref ExpectedBotId
+          EXPECTED_ALIAS_NAME: !Ref ExpectedAliasName
+          REPO_BOT_DIR: bot-definition
+
+  AliasUpdateRule:
+    Type: AWS::Events::Rule
+    Properties:
+      Name: !Sub "lex-gitops-${ExpectedBotId}-alias-update"
+      Description: Capture a release when the configured Lex alias changes.
+      EventPattern:
+        source:
+          - aws.lex
+        detail-type:
+          - AWS API Call via CloudTrail
+        detail:
+          eventSource:
+            - lex.amazonaws.com
+          eventName:
+            - CreateBotAlias
+            - UpdateBotAlias
+          requestParameters:
+            botId:
+              - !Ref ExpectedBotId
+            botAliasName:
+              - !Ref ExpectedAliasName
+      State: ENABLED
+      Targets:
+        - Arn: !GetAtt ExportLambda.Arn
+          Id: ExportLambda
+          DeadLetterConfig:
+            Arn: !GetAtt FailureQueue.Arn
+          RetryPolicy:
+            MaximumEventAgeInSeconds: 3600
+            MaximumRetryAttempts: 10
+
+  AllowEventBridgeInvocation:
+    Type: AWS::Lambda::Permission
+    Properties:
+      FunctionName: !Ref ExportLambda
+      Action: lambda:InvokeFunction
+      Principal: events.amazonaws.com
+      SourceArn: !GetAtt AliasUpdateRule.Arn
+
+Outputs:
+  FunctionArn:
+    Value: !GetAtt ExportLambda.Arn
+  EventRuleArn:
+    Value: !GetAtt AliasUpdateRule.Arn
+  FailureQueueUrl:
+    Value: !Ref FailureQueue

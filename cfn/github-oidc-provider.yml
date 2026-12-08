@@ -1,0 +1,23 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >
+  GitHub Actions OpenID Connect provider. Deploy once in each target AWS
+  account unless that account already has token.actions.githubusercontent.com
+  configured as an IAM OIDC provider.
+
+Resources:
+  GitHubActionsProvider:
+    Type: AWS::IAM::OIDCProvider
+    Properties:
+      Url: https://token.actions.githubusercontent.com
+      ClientIdList:
+        - sts.amazonaws.com
+      ThumbprintList:
+        - 6938fd4d98bab03faadb97b34396831e3780aea1
+      Tags:
+        - Key: Project
+          Value: lex-gitops-promotion
+
+Outputs:
+  ProviderArn:
+    Description: Pass this ARN to cfn/github-deploy-role.yml.
+    Value: !Ref GitHubActionsProvider

@@ -1,0 +1,43 @@
+{
+  "description": "Type of appointment",
+  "identifier": "U11VV1U69Q",
+  "name": "AppointmentType",
+  "parentSlotTypeSignature": null,
+  "slotTypeValues": [
+    {
+      "sampleValue": {
+        "value": "standard"
+      },
+      "synonyms": [
+        {
+          "value": "regular"
+        }
+      ]
+    },
+    {
+      "sampleValue": {
+        "value": "consultation"
+      },
+      "synonyms": [
+        {
+          "value": "consult"
+        }
+      ]
+    },
+    {
+      "sampleValue": {
+        "value": "follow-up"
+      },
+      "synonyms": [
+        {
+          "value": "follow up"
+        }
+      ]
+    }
+  ],
+  "valueSelectionSetting": {
+    "advancedRecognitionSetting": null,
+    "regexFilter": null,
+    "resolutionStrategy": "TOP_RESOLUTION"
+  }
+}
