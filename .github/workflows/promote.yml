@@ -52,7 +52,7 @@ jobs:
 
       - name: Configure short-lived AWS credentials
         # aws-actions/configure-aws-credentials v4, pinned to its immutable commit.
-        uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a
+        uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e
         with:
           role-to-assume: ${{ env.DEPLOY_ROLE_ARN }}
           role-session-name: lex-gitops-${{ github.run_id }}
