@@ -1,0 +1,233 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >
+  Environment-scoped IAM role assumed by one protected GitHub environment.
+  The trust policy requires an exact OIDC subject; wildcard repository trust is
+  intentionally not supported.
+
+Parameters:
+  GitHubOidcProviderArn:
+    Type: String
+    AllowedPattern: >-
+      arn:aws[a-zA-Z-]*:iam::[0-9]{12}:oidc-provider/token.actions.githubusercontent.com
+    Description: Existing GitHub Actions OIDC provider ARN in this account.
+  GitHubSubject:
+    Type: String
+    AllowedPattern: >-
+      repo:[A-Za-z0-9-]+(@[0-9]+)?/[A-Za-z0-9._-]+(@[0-9]+)?:environment:[A-Za-z0-9._-]+
+    Description: >
+      Exact subject for the protected GitHub environment. Use either the
+      repository's classic form or its immutable owner/repository ID form.
+      Wildcards are not accepted.
+  EnvironmentName:
+    Type: String
+    AllowedPattern: "[a-z0-9]+"
+    Description: GitHub environment and deployment suffix, such as tst01.
+  ImportBucket:
+    Type: String
+    Description: Private S3 bucket used for this environment's import archives.
+
+Resources:
+  GitHubDeploymentRole:
+    Type: AWS::IAM::Role
+    Properties:
+      Description: !Sub "Assumed by GitHub Actions through OIDC to deploy the Lex bot for ${EnvironmentName}"
+      MaxSessionDuration: 3600
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Federated: !Ref GitHubOidcProviderArn
+            Action: sts:AssumeRoleWithWebIdentity
+            Condition:
+              StringEquals:
+                token.actions.githubusercontent.com:aud: sts.amazonaws.com
+                token.actions.githubusercontent.com:sub: !Ref GitHubSubject
+      Policies:
+        - PolicyName: LexGitOpsDeployment
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Sid: UploadVersionedImport
+                Effect: Allow
+                Action:
+                  - s3:PutObject
+                  - s3:GetObject
+                  - s3:GetObjectVersion
+                Resource: !Sub >-
+                  arn:${AWS::Partition}:s3:::${ImportBucket}/imports/${EnvironmentName}/*
+
+              - Sid: ManageEnvironmentStack
+                Effect: Allow
+                Action:
+                  - cloudformation:CreateStack
+                  - cloudformation:UpdateStack
+                  - cloudformation:DescribeStacks
+                  - cloudformation:DescribeStackEvents
+                  - cloudformation:GetTemplate
+                  - cloudformation:CreateChangeSet
+                  - cloudformation:ExecuteChangeSet
+                  - cloudformation:DescribeChangeSet
+                  - cloudformation:DeleteChangeSet
+                Resource: !Sub "arn:${AWS::Partition}:cloudformation:${AWS::Region}:${AWS::AccountId}:stack/lexbot-${EnvironmentName}/*"
+
+              - Sid: ReadTemplateSummary
+                Effect: Allow
+                Action: cloudformation:GetTemplateSummary
+                Resource: "*"
+
+              # Amazon Lex V2 permissions are split by how each API is
+              # authorized. cfn/lex-bot.yml tags the bot, its test alias, and
+              # the live alias with Project=lex-gitops-promotion and
+              # Environment=<env>; those tags are the authorization boundary
+              # for every action that operates on an existing Lex resource.
+              # Changing the tags in cfn/lex-bot.yml breaks deployment on
+              # purpose.
+
+              # Import plumbing that has no Lex resource type. These calls
+              # cannot be scoped by ARN or tag, so they are pinned to the
+              # deployment Region instead.
+              - Sid: LexImportPlumbing
+                Effect: Allow
+                Action:
+                  - lex:CreateUploadUrl
+                  - lex:ListBots
+                  - lex:ListImports
+                Resource: "*"
+                Condition:
+                  StringEquals:
+                    aws:RequestedRegion: !Ref AWS::Region
+
+              # Creating the bot from the import archive. The bot ARN does not
+              # exist yet, so the request tags are the constraint. TagResource
+              # is a dependent action of CreateBot and StartImport.
+              - Sid: LexCreateTaggedBot
+                Effect: Allow
+                Action:
+                  - lex:CreateBot
+                  - lex:StartImport
+                  - lex:TagResource
+                Resource: "*"
+                Condition:
+                  StringEquals:
+                    aws:RequestTag/Project: lex-gitops-promotion
+                    aws:RequestTag/Environment: !Ref EnvironmentName
+
+              # Everything that acts on the existing environment bot: locale
+              # build, intents, slots, slot types, vocabulary, versions,
+              # re-import of a changed definition, and tag maintenance.
+              - Sid: LexManageTaggedBot
+                Effect: Allow
+                Action:
+                  - lex:BuildBotLocale
+                  - lex:CreateBotLocale
+                  - lex:CreateBotVersion
+                  - lex:CreateCustomVocabulary
+                  - lex:CreateIntent
+                  - lex:CreateSlot
+                  - lex:CreateSlotType
+                  - lex:DeleteBot
+                  - lex:DeleteBotLocale
+                  - lex:DeleteBotVersion
+                  - lex:DeleteCustomVocabulary
+                  - lex:DeleteImport
+                  - lex:DeleteIntent
+                  - lex:DeleteSlot
+                  - lex:DeleteSlotType
+                  - lex:DescribeBot
+                  - lex:DescribeBotLocale
+                  - lex:DescribeBotVersion
+                  - lex:DescribeCustomVocabulary
+                  - lex:DescribeImport
+                  - lex:DescribeIntent
+                  - lex:DescribeSlot
+                  - lex:DescribeSlotType
+                  - lex:ListBotAliases
+                  - lex:ListBotLocales
+                  - lex:ListBotVersions
+                  - lex:ListIntents
+                  - lex:ListSlots
+                  - lex:ListSlotTypes
+                  - lex:ListTagsForResource
+                  - lex:StartImport
+                  - lex:TagResource
+                  - lex:UntagResource
+                  - lex:UpdateBot
+                  - lex:UpdateBotLocale
+                  - lex:UpdateCustomVocabulary
+                  - lex:UpdateIntent
+                  - lex:UpdateSlot
+                  - lex:UpdateSlotType
+                Resource: !Sub "arn:${AWS::Partition}:lex:${AWS::Region}:${AWS::AccountId}:bot/*"
+                Condition:
+                  StringEquals:
+                    aws:ResourceTag/Project: lex-gitops-promotion
+                    aws:ResourceTag/Environment: !Ref EnvironmentName
+
+              # Creating the live alias. The alias ARN does not exist yet, so
+              # the request tags are the constraint.
+              - Sid: LexCreateTaggedAlias
+                Effect: Allow
+                Action:
+                  - lex:CreateBotAlias
+                  - lex:TagResource
+                Resource: !Sub "arn:${AWS::Partition}:lex:${AWS::Region}:${AWS::AccountId}:bot-alias/*"
+                Condition:
+                  StringEquals:
+                    aws:RequestTag/Project: lex-gitops-promotion
+                    aws:RequestTag/Environment: !Ref EnvironmentName
+
+              # Managing the live and test aliases, plus the smoke-test
+              # RecognizeText call against the live alias.
+              - Sid: LexManageTaggedAliases
+                Effect: Allow
+                Action:
+                  - lex:DeleteBotAlias
+                  - lex:DescribeBotAlias
+                  - lex:ListTagsForResource
+                  - lex:RecognizeText
+                  - lex:TagResource
+                  - lex:UntagResource
+                  - lex:UpdateBotAlias
+                Resource: !Sub "arn:${AWS::Partition}:lex:${AWS::Region}:${AWS::AccountId}:bot-alias/*"
+                Condition:
+                  StringEquals:
+                    aws:ResourceTag/Project: lex-gitops-promotion
+                    aws:ResourceTag/Environment: !Ref EnvironmentName
+
+              - Sid: ManageBotRuntimeRole
+                Effect: Allow
+                Action:
+                  - iam:CreateRole
+                  - iam:DeleteRole
+                  - iam:DeleteRolePermissionsBoundary
+                  - iam:GetRole
+                  - iam:GetRolePolicy
+                  - iam:ListAttachedRolePolicies
+                  - iam:ListRolePolicies
+                  - iam:ListRoleTags
+                  - iam:PutRolePermissionsBoundary
+                  - iam:TagRole
+                  - iam:UntagRole
+                  - iam:UpdateAssumeRolePolicy
+                Resource: !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/lexbot-${EnvironmentName}-runtime"
+
+              - Sid: PassBotRuntimeRole
+                Effect: Allow
+                Action: iam:PassRole
+                Resource: !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/lexbot-${EnvironmentName}-runtime"
+                Condition:
+                  StringEquals:
+                    iam:PassedToService:
+                      - lex.amazonaws.com
+                      - lexv2.amazonaws.com
+      Tags:
+        - Key: Project
+          Value: lex-gitops-promotion
+        - Key: Environment
+          Value: !Ref EnvironmentName
+
+Outputs:
+  RoleArn:
+    Description: Store as DEPLOY_ROLE_ARN in the matching GitHub environment.
+    Value: !GetAtt GitHubDeploymentRole.Arn

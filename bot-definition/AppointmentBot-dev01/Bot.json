@@ -1,0 +1,11 @@
+{
+  "dataPrivacy": {
+    "childDirected": false
+  },
+  "description": "Added utterance: 'Can I get a {AppointmentType} appointment at {Time}'",
+  "errorLogSettings": null,
+  "identifier": "ZVCZEZMVYY",
+  "idleSessionTTLInSeconds": 300,
+  "name": "AppointmentBot-dev01",
+  "version": "2"
+}

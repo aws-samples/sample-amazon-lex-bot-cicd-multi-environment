@@ -1,0 +1,17 @@
+bot-import.zip
+lex-bot.rendered.yml
+build/
+lambda/*.zip
+*.pyc
+__pycache__/
+.pytest_cache/
+.venv/
+.DS_Store
+
+# AWS Automated Security Helper output (may contain internal URLs)
+.ash/
+
+# Local threat-modeling artifacts (not part of the published sample)
+.threatmodel/
+docs/*.tc.json
+docs/lex-gitops-threat-model.*

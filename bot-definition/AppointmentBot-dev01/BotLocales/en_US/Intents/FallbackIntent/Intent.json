@@ -1,0 +1,34 @@
+{
+  "bedrockAgentIntentConfiguration": null,
+  "description": "Default intent when no other intent matches",
+  "dialogCodeHook": null,
+  "displayName": null,
+  "fulfillmentCodeHook": null,
+  "identifier": "FALLBCKINT",
+  "initialResponseSetting": {
+    "codeHook": null,
+    "conditional": null,
+    "initialResponse": null,
+    "nextStep": {
+      "dialogAction": {
+        "intentsInScope": null,
+        "slotToElicit": null,
+        "suppressNextMessage": null,
+        "type": "EndConversation"
+      },
+      "intent": null,
+      "sessionAttributes": null
+    }
+  },
+  "inputContexts": null,
+  "intentClosingSetting": null,
+  "intentConfirmationSetting": null,
+  "kendraConfiguration": null,
+  "name": "FallbackIntent",
+  "outputContexts": null,
+  "parentIntentSignature": "AMAZON.FallbackIntent",
+  "qInConnectIntentConfiguration": null,
+  "qnAIntentConfiguration": null,
+  "sampleUtterances": null,
+  "slotPriorities": []
+}

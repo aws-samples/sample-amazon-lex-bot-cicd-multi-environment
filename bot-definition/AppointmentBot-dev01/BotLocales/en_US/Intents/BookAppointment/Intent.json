@@ -1,0 +1,235 @@
+{
+  "bedrockAgentIntentConfiguration": null,
+  "description": "Book a service appointment",
+  "dialogCodeHook": null,
+  "displayName": null,
+  "fulfillmentCodeHook": null,
+  "identifier": "HBCOITSV4K",
+  "initialResponseSetting": {
+    "codeHook": null,
+    "conditional": null,
+    "initialResponse": null,
+    "nextStep": {
+      "dialogAction": {
+        "intentsInScope": null,
+        "slotToElicit": "AppointmentType",
+        "suppressNextMessage": null,
+        "type": "ElicitSlot"
+      },
+      "intent": null,
+      "sessionAttributes": null
+    }
+  },
+  "inputContexts": null,
+  "intentClosingSetting": {
+    "closingResponse": {
+      "allowInterrupt": true,
+      "messageGroupsList": [
+        {
+          "message": {
+            "customPayload": null,
+            "imageResponseCard": null,
+            "plainTextMessage": {
+              "value": "Your {AppointmentType} is booked for {Time} on {Date}. See you then!"
+            },
+            "ssmlMessage": null
+          },
+          "variations": null
+        }
+      ]
+    },
+    "isActive": true,
+    "nextStep": {
+      "dialogAction": {
+        "intentsInScope": null,
+        "slotToElicit": null,
+        "suppressNextMessage": null,
+        "type": "EndConversation"
+      },
+      "intent": null,
+      "sessionAttributes": null
+    }
+  },
+  "intentConfirmationSetting": {
+    "confirmationNextStep": {
+      "dialogAction": {
+        "intentsInScope": null,
+        "slotToElicit": null,
+        "suppressNextMessage": null,
+        "type": "CloseIntent"
+      },
+      "intent": null,
+      "sessionAttributes": null
+    },
+    "declinationNextStep": {
+      "dialogAction": {
+        "intentsInScope": null,
+        "slotToElicit": null,
+        "suppressNextMessage": null,
+        "type": "EndConversation"
+      },
+      "intent": null,
+      "sessionAttributes": null
+    },
+    "declinationResponse": {
+      "allowInterrupt": true,
+      "messageGroupsList": [
+        {
+          "message": {
+            "customPayload": null,
+            "imageResponseCard": null,
+            "plainTextMessage": {
+              "value": "Okay, I won't book it. Anything else?"
+            },
+            "ssmlMessage": null
+          },
+          "variations": null
+        }
+      ]
+    },
+    "elicitationCodeHook": null,
+    "failureNextStep": {
+      "dialogAction": {
+        "intentsInScope": null,
+        "slotToElicit": null,
+        "suppressNextMessage": null,
+        "type": "StartIntent"
+      },
+      "intent": {
+        "name": "FallbackIntent",
+        "slots": null
+      },
+      "sessionAttributes": null
+    },
+    "isActive": true,
+    "promptSpecification": {
+      "allowInterrupt": true,
+      "maxRetries": 2,
+      "messageGroupsList": [
+        {
+          "message": {
+            "customPayload": null,
+            "imageResponseCard": null,
+            "plainTextMessage": {
+              "value": "Should I book your {AppointmentType} for {Time} on {Date}?"
+            },
+            "ssmlMessage": null
+          },
+          "variations": null
+        }
+      ],
+      "messageSelectionStrategy": "Random",
+      "promptAttemptsSpecification": {
+        "Initial": {
+          "allowInterrupt": true,
+          "allowedInputTypes": {
+            "allowAudioInput": true,
+            "allowDTMFInput": true
+          },
+          "audioAndDTMFInputSpecification": {
+            "audioSpecification": {
+              "endTimeoutMs": 640,
+              "maxLengthMs": 15000
+            },
+            "dtmfSpecification": {
+              "deletionCharacter": "*",
+              "endCharacter": "#",
+              "endTimeoutMs": 5000,
+              "maxLength": 513
+            },
+            "startTimeoutMs": 4000
+          },
+          "textInputSpecification": {
+            "startTimeoutMs": 30000
+          }
+        },
+        "Retry1": {
+          "allowInterrupt": true,
+          "allowedInputTypes": {
+            "allowAudioInput": true,
+            "allowDTMFInput": true
+          },
+          "audioAndDTMFInputSpecification": {
+            "audioSpecification": {
+              "endTimeoutMs": 640,
+              "maxLengthMs": 15000
+            },
+            "dtmfSpecification": {
+              "deletionCharacter": "*",
+              "endCharacter": "#",
+              "endTimeoutMs": 5000,
+              "maxLength": 513
+            },
+            "startTimeoutMs": 4000
+          },
+          "textInputSpecification": {
+            "startTimeoutMs": 30000
+          }
+        },
+        "Retry2": {
+          "allowInterrupt": true,
+          "allowedInputTypes": {
+            "allowAudioInput": true,
+            "allowDTMFInput": true
+          },
+          "audioAndDTMFInputSpecification": {
+            "audioSpecification": {
+              "endTimeoutMs": 640,
+              "maxLengthMs": 15000
+            },
+            "dtmfSpecification": {
+              "deletionCharacter": "*",
+              "endCharacter": "#",
+              "endTimeoutMs": 5000,
+              "maxLength": 513
+            },
+            "startTimeoutMs": 4000
+          },
+          "textInputSpecification": {
+            "startTimeoutMs": 30000
+          }
+        }
+      }
+    }
+  },
+  "kendraConfiguration": null,
+  "name": "BookAppointment",
+  "outputContexts": null,
+  "parentIntentSignature": null,
+  "qInConnectIntentConfiguration": null,
+  "qnAIntentConfiguration": null,
+  "sampleUtterances": [
+    {
+      "utterance": "I want to book an appointment"
+    },
+    {
+      "utterance": "Book an appointment"
+    },
+    {
+      "utterance": "Book a {AppointmentType}"
+    },
+    {
+      "utterance": "I need a {AppointmentType} appointment"
+    },
+    {
+      "utterance": "Schedule a {AppointmentType} on {Date}"
+    },
+    {
+      "utterance": "Can I get a {AppointmentType} appointment at {Time}"
+    }
+  ],
+  "slotPriorities": [
+    {
+      "priority": 2,
+      "slotName": "Date"
+    },
+    {
+      "priority": 1,
+      "slotName": "AppointmentType"
+    },
+    {
+      "priority": 3,
+      "slotName": "Time"
+    }
+  ]
+}

@@ -1,0 +1,9 @@
+{
+  "description": "English US",
+  "identifier": "en_US",
+  "name": "English (US)",
+  "nluConfidenceThreshold": 0.4,
+  "speechDetectionSensitivity": "Default",
+  "version": null,
+  "voiceSettings": null
+}

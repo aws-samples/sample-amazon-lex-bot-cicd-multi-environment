@@ -1,0 +1,75 @@
+{
+  "bedrockAgentIntentConfiguration": null,
+  "description": "Ask about office hours",
+  "dialogCodeHook": null,
+  "displayName": null,
+  "fulfillmentCodeHook": null,
+  "identifier": "SAMMD0G3NT",
+  "initialResponseSetting": {
+    "codeHook": null,
+    "conditional": null,
+    "initialResponse": null,
+    "nextStep": {
+      "dialogAction": {
+        "intentsInScope": null,
+        "slotToElicit": null,
+        "suppressNextMessage": null,
+        "type": "CloseIntent"
+      },
+      "intent": null,
+      "sessionAttributes": null
+    }
+  },
+  "inputContexts": null,
+  "intentClosingSetting": {
+    "closingResponse": {
+      "allowInterrupt": true,
+      "messageGroupsList": [
+        {
+          "message": {
+            "customPayload": null,
+            "imageResponseCard": null,
+            "plainTextMessage": {
+              "value": "We're open Monday to Friday, 8am to 5pm, and Saturday 9am to 1pm."
+            },
+            "ssmlMessage": null
+          },
+          "variations": null
+        }
+      ]
+    },
+    "isActive": true,
+    "nextStep": {
+      "dialogAction": {
+        "intentsInScope": null,
+        "slotToElicit": null,
+        "suppressNextMessage": null,
+        "type": "EndConversation"
+      },
+      "intent": null,
+      "sessionAttributes": null
+    }
+  },
+  "intentConfirmationSetting": null,
+  "kendraConfiguration": null,
+  "name": "CheckHours",
+  "outputContexts": null,
+  "parentIntentSignature": null,
+  "qInConnectIntentConfiguration": null,
+  "qnAIntentConfiguration": null,
+  "sampleUtterances": [
+    {
+      "utterance": "What are your hours"
+    },
+    {
+      "utterance": "When are you open"
+    },
+    {
+      "utterance": "Office hours"
+    },
+    {
+      "utterance": "Are you open on weekends"
+    }
+  ],
+  "slotPriorities": []
+}
