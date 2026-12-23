@@ -1,8 +1,12 @@
 AWSTemplateFormatVersion: "2010-09-09"
 Description: >
-  Environment-scoped IAM role assumed by one protected GitHub environment.
-  The trust policy requires an exact OIDC subject; wildcard repository trust is
-  intentionally not supported.
+  Environment-scoped deployment roles for one protected GitHub environment.
+  GitHub Actions assumes the deployment role through OIDC; that role can only
+  upload the import archive, drive one CloudFormation stack through the
+  CloudFormation execution role, and run the smoke test. The execution role,
+  which only CloudFormation can assume, holds the Lex and IAM write
+  permissions. The trust policy requires an exact OIDC subject; wildcard
+  repository trust is intentionally not supported.
 
 Parameters:
   GitHubOidcProviderArn:
@@ -25,6 +29,17 @@ Parameters:
   ImportBucket:
     Type: String
     Description: Private S3 bucket used for this environment's import archives.
+  RuntimeRolePermissionsBoundaryArn:
+    Type: String
+    Default: ""
+    AllowedPattern: "(arn:aws[a-zA-Z-]*:iam::[0-9]{12}:policy/.+)?"
+    Description: >
+      Optional IAM managed policy ARN. When set, the execution role can create
+      the Lex runtime role only with exactly this permissions boundary. Pass
+      the same ARN to the workflow as PERMISSIONS_BOUNDARY_ARN.
+
+Conditions:
+  HasRuntimeRolePermissionsBoundary: !Not [!Equals [!Ref RuntimeRolePermissionsBoundaryArn, ""]]
 
 Resources:
   GitHubDeploymentRole:
@@ -43,29 +58,44 @@ Resources:
               StringEquals:
                 token.actions.githubusercontent.com:aud: sts.amazonaws.com
                 token.actions.githubusercontent.com:sub: !Ref GitHubSubject
+      # This role has no Lex or IAM write permissions. Every change to Lex and
+      # to the runtime role goes through CloudFormation and the execution role
+      # below, so a compromised workflow cannot call TagResource, UpdateBot,
+      # or DeleteBot directly against unrelated bots in this account.
       Policies:
         - PolicyName: LexGitOpsDeployment
           PolicyDocument:
             Version: "2012-10-17"
             Statement:
+              # GetObject is required by the workflow's HeadObject call, which
+              # reads the uploaded archive's version ID.
               - Sid: UploadVersionedImport
                 Effect: Allow
                 Action:
                   - s3:PutObject
                   - s3:GetObject
-                  - s3:GetObjectVersion
                 Resource: !Sub >-
                   arn:${AWS::Partition}:s3:::${ImportBucket}/imports/${EnvironmentName}/*
+
+              # Stack writes must name the execution role. Without a role,
+              # CloudFormation would act with this role's own permissions.
+              - Sid: ChangeEnvironmentStackThroughExecutionRole
+                Effect: Allow
+                Action:
+                  - cloudformation:CreateChangeSet
+                  - cloudformation:CreateStack
+                  - cloudformation:UpdateStack
+                Resource: !Sub "arn:${AWS::Partition}:cloudformation:${AWS::Region}:${AWS::AccountId}:stack/lexbot-${EnvironmentName}/*"
+                Condition:
+                  StringEquals:
+                    cloudformation:RoleArn: !GetAtt CloudFormationExecutionRole.Arn
 
               - Sid: ManageEnvironmentStack
                 Effect: Allow
                 Action:
-                  - cloudformation:CreateStack
-                  - cloudformation:UpdateStack
                   - cloudformation:DescribeStacks
                   - cloudformation:DescribeStackEvents
                   - cloudformation:GetTemplate
-                  - cloudformation:CreateChangeSet
                   - cloudformation:ExecuteChangeSet
                   - cloudformation:DescribeChangeSet
                   - cloudformation:DeleteChangeSet
@@ -75,6 +105,59 @@ Resources:
                 Effect: Allow
                 Action: cloudformation:GetTemplateSummary
                 Resource: "*"
+
+              - Sid: PassExecutionRoleToCloudFormation
+                Effect: Allow
+                Action: iam:PassRole
+                Resource: !GetAtt CloudFormationExecutionRole.Arn
+                Condition:
+                  StringEquals:
+                    iam:PassedToService: cloudformation.amazonaws.com
+
+              # The smoke test reads the live alias and sends one RecognizeText
+              # request. Both are limited to aliases tagged for this
+              # environment by cfn/lex-bot.yml.
+              - Sid: SmokeTestTaggedAlias
+                Effect: Allow
+                Action:
+                  - lex:DescribeBotAlias
+                  - lex:RecognizeText
+                Resource: !Sub "arn:${AWS::Partition}:lex:${AWS::Region}:${AWS::AccountId}:bot-alias/*"
+                Condition:
+                  StringEquals:
+                    aws:ResourceTag/Project: lex-gitops-promotion
+                    aws:ResourceTag/Environment: !Ref EnvironmentName
+      Tags:
+        - Key: Project
+          Value: lex-gitops-promotion
+        - Key: Environment
+          Value: !Ref EnvironmentName
+
+  CloudFormationExecutionRole:
+    Type: AWS::IAM::Role
+    Properties:
+      Description: !Sub "Assumed by CloudFormation to manage the lexbot-${EnvironmentName} stack"
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: cloudformation.amazonaws.com
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: LexGitOpsStackResources
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              # The AWS::Lex::Bot resource reads the import archive from S3
+              # with this role's credentials.
+              - Sid: ReadVersionedImport
+                Effect: Allow
+                Action:
+                  - s3:GetObject
+                  - s3:GetObjectVersion
+                Resource: !Sub >-
+                  arn:${AWS::Partition}:s3:::${ImportBucket}/imports/${EnvironmentName}/*
 
               # Amazon Lex V2 permissions are split by how each API is
               # authorized. cfn/lex-bot.yml tags the bot, its test alias, and
@@ -100,7 +183,11 @@ Resources:
 
               # Creating the bot from the import archive. The bot ARN does not
               # exist yet, so the request tags are the constraint. TagResource
-              # is a dependent action of CreateBot and StartImport.
+              # is a dependent action of CreateBot and StartImport. Request
+              # tags alone would also allow retagging an existing bot, which
+              # is why only CloudFormation can use this role: the GitHub role
+              # can drive only the lexbot-<env> stack, and that stack cannot
+              # read or import a bot that lacks this environment's tags.
               - Sid: LexCreateTaggedBot
                 Effect: Allow
                 Action:
@@ -177,15 +264,13 @@ Resources:
                     aws:RequestTag/Project: lex-gitops-promotion
                     aws:RequestTag/Environment: !Ref EnvironmentName
 
-              # Managing the live and test aliases, plus the smoke-test
-              # RecognizeText call against the live alias.
+              # Managing the live and test aliases.
               - Sid: LexManageTaggedAliases
                 Effect: Allow
                 Action:
                   - lex:DeleteBotAlias
                   - lex:DescribeBotAlias
                   - lex:ListTagsForResource
-                  - lex:RecognizeText
                   - lex:TagResource
                   - lex:UntagResource
                   - lex:UpdateBotAlias
@@ -195,22 +280,41 @@ Resources:
                     aws:ResourceTag/Project: lex-gitops-promotion
                     aws:ResourceTag/Environment: !Ref EnvironmentName
 
+              # iam:DeleteRolePermissionsBoundary is intentionally absent so a
+              # stack update cannot remove the runtime role's boundary.
               - Sid: ManageBotRuntimeRole
                 Effect: Allow
                 Action:
-                  - iam:CreateRole
                   - iam:DeleteRole
-                  - iam:DeleteRolePermissionsBoundary
                   - iam:GetRole
                   - iam:GetRolePolicy
                   - iam:ListAttachedRolePolicies
                   - iam:ListRolePolicies
                   - iam:ListRoleTags
-                  - iam:PutRolePermissionsBoundary
                   - iam:TagRole
                   - iam:UntagRole
                   - iam:UpdateAssumeRolePolicy
                 Resource: !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/lexbot-${EnvironmentName}-runtime"
+
+              # With a configured boundary, the runtime role can be created or
+              # re-bounded only with exactly that boundary.
+              - !If
+                - HasRuntimeRolePermissionsBoundary
+                - Sid: CreateBoundedBotRuntimeRole
+                  Effect: Allow
+                  Action:
+                    - iam:CreateRole
+                    - iam:PutRolePermissionsBoundary
+                  Resource: !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/lexbot-${EnvironmentName}-runtime"
+                  Condition:
+                    StringEquals:
+                      iam:PermissionsBoundary: !Ref RuntimeRolePermissionsBoundaryArn
+                - Sid: CreateBotRuntimeRole
+                  Effect: Allow
+                  Action:
+                    - iam:CreateRole
+                    - iam:PutRolePermissionsBoundary
+                  Resource: !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/lexbot-${EnvironmentName}-runtime"
 
               - Sid: PassBotRuntimeRole
                 Effect: Allow
@@ -231,3 +335,6 @@ Outputs:
   RoleArn:
     Description: Store as DEPLOY_ROLE_ARN in the matching GitHub environment.
     Value: !GetAtt GitHubDeploymentRole.Arn
+  ExecutionRoleArn:
+    Description: Store as CFN_EXECUTION_ROLE_ARN in the matching GitHub environment.
+    Value: !GetAtt CloudFormationExecutionRole.Arn

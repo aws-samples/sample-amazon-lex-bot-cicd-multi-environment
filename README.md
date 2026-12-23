@@ -77,9 +77,12 @@ tests/test_export_handler.py     Unit tests for security-sensitive helpers
   GitHub OIDC token for short-lived AWS credentials.
 - Every target account uses a separate role with an exact repository and
   GitHub-environment subject. Wildcard repository trust is not supported.
-- The deployment role can act only on Lex bots and aliases tagged
-  `Project=lex-gitops-promotion` and `Environment=<its environment>`, and the
-  capture Lambda can export only the configured bot ID.
+- The GitHub deployment role has no Lex or IAM write permissions. It uploads
+  the import archive, drives one CloudFormation stack through a separate
+  CloudFormation execution role, and runs the smoke test.
+- The CloudFormation execution role can act only on Lex bots and aliases
+  tagged `Project=lex-gitops-promotion` and `Environment=<its environment>`,
+  and the capture Lambda can export only the configured bot ID.
 - Third-party GitHub Actions are pinned to full commit SHAs.
 - S3 Block Public Access, bucket-owner enforcement, versioning, encryption at
   rest, server access logging, and TLS-only bucket policies are enabled.
@@ -132,6 +135,8 @@ environment:
   - `AWS_REGION`
   - `IMPORT_BUCKET`
   - `DEPLOY_ROLE_ARN`
+  - `CFN_EXECUTION_ROLE_ARN`
+  - `PERMISSIONS_BOUNDARY_ARN` (optional; see step 3)
 
 The capture Lambda writes only to `dev01`. Configure that branch to permit the
 fine-grained token or GitHub App used by the Lambda.
@@ -186,8 +191,8 @@ repo:OWNER@OWNER_ID/REPOSITORY@REPOSITORY_ID:environment:tst01
 Determine which form your repository emits. Do not configure both and do not
 replace the environment with `*`.
 
-Deploy one role in each target account, substituting the account's environment
-and import bucket:
+Deploy the roles in each target account, substituting the account's
+environment and import bucket:
 
 ```bash
 aws cloudformation deploy \
@@ -202,12 +207,24 @@ aws cloudformation deploy \
   --region <aws-region>
 ```
 
-Store the `RoleArn` output as `DEPLOY_ROLE_ARN` in the matching GitHub
-environment. Store the target bucket and Region as `IMPORT_BUCKET` and
-`AWS_REGION`.
+The stack creates two roles:
 
-The role's Lex permissions are scoped by resource tags rather than by bot ID,
-because the bot does not exist until the first deployment:
+- **GitHub deployment role** (`RoleArn` output). GitHub Actions assumes it
+  through OIDC. It can upload to `imports/<EnvironmentName>/` in the import
+  bucket, create and execute change sets for the `lexbot-<EnvironmentName>`
+  stack, pass the execution role to CloudFormation, and run the smoke test. It
+  has no Lex or IAM write permissions, and every stack change must name the
+  execution role.
+- **CloudFormation execution role** (`ExecutionRoleArn` output). Only
+  CloudFormation can assume it. It holds the Lex and IAM permissions that the
+  `lexbot-<EnvironmentName>` stack needs.
+
+Store the outputs in the matching GitHub environment: `RoleArn` as
+`DEPLOY_ROLE_ARN` and `ExecutionRoleArn` as `CFN_EXECUTION_ROLE_ARN`. Store
+the target bucket and Region as `IMPORT_BUCKET` and `AWS_REGION`.
+
+The execution role's Lex permissions are scoped by resource tags rather than
+by bot ID, because the bot does not exist until the first deployment:
 
 - Creating the bot and its aliases requires the request to carry
   `Project=lex-gitops-promotion` and `Environment=<EnvironmentName>` tags.
@@ -217,11 +234,28 @@ because the bot does not exist until the first deployment:
   and `ListImports`) is limited to the deployment Region. `DescribeImport` and
   `DeleteImport` are covered by the tag conditions above.
 
+A permission that is constrained only by request tags would also let its
+holder add this environment's tags to an existing bot or alias, such as an
+Amazon Connect bot in the same account, and then manage it. That is why those
+permissions sit on the execution role and not on the role GitHub assumes: the
+workflow can change Lex only through the `lexbot-<EnvironmentName>` stack.
+
 `cfn/lex-bot.yml` applies these tags, and the workflow passes the branch name
 as `EnvName`, so the stack's `EnvName` must equal the role's `EnvironmentName`.
 Deploying with a different environment name, or removing the tags from the
 template, fails authorization by design. Review the remaining Region-scoped
 statement with IAM Access Analyzer and your security team.
+
+To require an IAM permissions boundary on the Lex runtime role, pass the
+boundary policy ARN as `RuntimeRolePermissionsBoundaryArn` when you deploy this
+stack, and store the same ARN as `PERMISSIONS_BOUNDARY_ARN` in the GitHub
+environment. The execution role can then create the runtime role only with
+exactly that boundary, and it cannot remove a boundary. Without this
+parameter, the runtime role is created without a boundary.
+
+If you deployed an earlier version of this sample, update this stack and add
+`CFN_EXECUTION_ROLE_ARN` to the GitHub environment before the next promotion.
+The workflow fails its configuration check until the variable is set.
 
 ## 4. Deploy the capture path in the development account
 
