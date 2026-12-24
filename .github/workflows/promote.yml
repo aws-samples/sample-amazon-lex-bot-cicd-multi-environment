@@ -36,8 +36,9 @@ jobs:
 
     steps:
       - name: Check out reviewed source
-        # actions/checkout v4, pinned to the reviewed commit behind the v4 tag.
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        # Pinned to the full commit SHA behind the release tag. Keep the tag in
+        # the comment on the uses line, where Dependabot updates it with the SHA.
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 1
           persist-credentials: false
@@ -53,8 +54,8 @@ jobs:
           done
 
       - name: Configure short-lived AWS credentials
-        # aws-actions/configure-aws-credentials v4, pinned to its immutable commit.
-        uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e
+        # Pinned to the full commit SHA behind the release tag.
+        uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
         with:
           role-to-assume: ${{ env.DEPLOY_ROLE_ARN }}
           role-session-name: lex-gitops-${{ github.run_id }}
