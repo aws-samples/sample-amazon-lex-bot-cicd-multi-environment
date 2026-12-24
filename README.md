@@ -83,7 +83,9 @@ tests/test_export_handler.py     Unit tests for security-sensitive helpers
 - The CloudFormation execution role can act only on Lex bots and aliases
   tagged `Project=lex-gitops-promotion` and `Environment=<its environment>`,
   and the capture Lambda can export only the configured bot ID.
-- Third-party GitHub Actions are pinned to full commit SHAs.
+- Third-party GitHub Actions are pinned to full commit SHAs. The release tag
+  sits in a comment on the same `uses:` line, so Dependabot updates the tag
+  and the SHA together.
 - S3 Block Public Access, bucket-owner enforcement, versioning, encryption at
   rest, server access logging, and TLS-only bucket policies are enabled.
 - The capture path validates the expected bot ID and alias in both EventBridge
