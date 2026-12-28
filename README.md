@@ -388,3 +388,6 @@ usage charges. Delete test resources and retained artifacts when finished.
 ## License
 
 This project is licensed under the MIT-0 license. See [`LICENSE`](LICENSE).
+
+## Contributors
+- AWS ProServe
