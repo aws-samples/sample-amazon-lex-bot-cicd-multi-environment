@@ -1,4 +1,4 @@
-# GitOps promotion pipeline for Amazon Lex
+# # GitOps for Amazon Lex: Auditable promotion across environments
 
 This sample demonstrates how to export an Amazon Lex V2 bot after a deliberate
 alias update, review the plain JSON definition in GitHub, and promote the same
